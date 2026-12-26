@@ -34,6 +34,8 @@ const LEAGUES = [{
   division: 'U13 Male', region: 'PEI',
   org: 'https://page.spordle.com/pei-hockey-league',
   categoryId: 'ba267b3e-9734-478c-a9e2-4890895cfc46', scheduleId: '201769',
+  // PEI puts every U13 division on one schedule: keep only the AAA clubs
+  teamFilter: /AAA/i,
 }, {
   id: 'pei-female-u13-aaa', short: 'PEIFU13AAA', name: 'PEI Female U13 AAA Hockey League',
   division: 'U13 Female', region: 'PEI',
@@ -159,6 +161,16 @@ async function scrapeLeague(browser, L) {
     console.log('  standings', out.standings.length, 'skaters', out.skaters.length, 'goalies', out.goalies.length);
   } catch (e) { console.error('  stats failed:', e.message); }
 
+  if (L.teamFilter) {
+    const keep = t => L.teamFilter.test(t || '');
+    const before = out.games.length + out.standings.length + out.skaters.length + out.goalies.length;
+    out.games = out.games.filter(g => keep(g.awayTeam) && keep(g.homeTeam));
+    out.standings = out.standings.filter(r => keep(r.team));
+    out.skaters = out.skaters.filter(r => keep(r.team));
+    out.goalies = out.goalies.filter(r => keep(r.team));
+    for (const k of Object.keys(out.teamLogos)) if (!keep(k)) delete out.teamLogos[k];
+    console.log('  kept only', L.teamFilter, '- rows', before, '->', out.games.length + out.standings.length + out.skaters.length + out.goalies.length);
+  }
   await page.close();
   return out;
 }
@@ -167,9 +179,14 @@ async function scrapeLeague(browser, L) {
 // Team logos: Spordle's own data records each team's logo as a public image address (…/teams/<id>/logos/<id>.png).
 // We only note  team name -> logo address ; the ASN server downloads the pictures itself.
 const LOGO_BASE = 'https://hcr-filestorage-public.s3.ca-central-1.amazonaws.com/';
+const LOGO_HOSTS = ['hcr-filestorage-public.s3.ca-central-1.amazonaws.com', 'd1yykh3c16sa22.cloudfront.net'];
 function findLogo(v, depth = 0) {
   if (!v || depth > 4) return null;
-  if (typeof v === 'string') { const m = v.match(/teams\/[0-9a-f-]+\/logos\/(?:small\/)?[0-9a-f-]+\.\w+/i); return m ? LOGO_BASE + m[0] : null; }
+  if (typeof v === 'string') {
+    try { const u = new URL(v); if (LOGO_HOSTS.includes(u.hostname) && /\/logos\//.test(u.pathname)) return u.href; } catch (e) {}
+    const m = v.match(/teams\/[0-9a-f-]+\/logos\/(?:small\/)?[0-9a-f-]+\.\w+/i);
+    return m ? LOGO_BASE + m[0] : null;
+  }
   if (typeof v === 'object') for (const k of Object.keys(v)) { const r = findLogo(v[k], depth + 1); if (r) return r; }
   return null;
 }
