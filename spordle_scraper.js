@@ -78,7 +78,7 @@ async function scrapeLeague(browser, L) {
   });
   const base = `${L.org}/schedule-stats-standings/${L.categoryId}?categoryId=${L.categoryId}&scheduleId=${L.scheduleId}`;
   const meta = { league: L.short, leagueName: L.name, division: L.division, region: L.region };
-  const out = { games: [], standings: [], skaters: [], goalies: [] };
+  const out = { games: [], standings: [], skaters: [], goalies: [], teamLogos: {} };
 
   // Games: the league home page scoreboard (upcoming from page data, finals from the cards)
   try {
@@ -94,6 +94,7 @@ async function scrapeLeague(browser, L) {
       if (m.scheduleId != L.scheduleId) continue;
       const hs = (m.teamStats || []).find(t => t.teamId === m.homeTeamId);
       const as = (m.teamStats || []).find(t => t.teamId === m.awayTeamId);
+      for (const T of [m.homeTeam, m.awayTeam]) { const lg = findLogo(T); if (lg && T && T.shortName) out.teamLogos[T.shortName] = lg; }
       const scored = hs && as && hs.goals != null;
       const local = atlanticParts(m.startTime, m.date);
       out.games.push({ id: `${L.id}-${m.id}`, gameNumber: String(m.id), date: local.date,
@@ -133,6 +134,9 @@ async function scrapeLeague(browser, L) {
     if (raw.error) throw new Error(raw.error);
     const nm = r => (r.participant && (r.participant.fullName || `${r.participant.firstName || ''} ${r.participant.lastName || ''}`.trim())) || '';
     const tm = r => (r.team && (r.team.shortName || r.team.name)) || '';
+    for (const list of [raw.team, raw.skater, raw.goalie]) if (Array.isArray(list)) for (const r of list) { const lg = findLogo(r.team); if (lg && tm(r)) out.teamLogos[tm(r)] = lg; }
+    if (Array.isArray(raw.team) && raw.team[0] && raw.team[0].team) console.log('  team fields:', Object.keys(raw.team[0].team).join(','));
+    console.log('  logos found', Object.keys(out.teamLogos).length);
     if (Array.isArray(raw.team)) {
       raw.team.sort((x, y) => (n(x.ranking) || 999) - (n(y.ranking) || 999));
       for (const r of raw.team) out.standings.push({ ...meta, team: tm(r), gp: n(r.gamesPlayed), w: n(r.wins), otw: n(r.otw), sow: n(r.sow),
@@ -155,30 +159,14 @@ async function scrapeLeague(browser, L) {
 }
 
 
-// Team logos: each league's public "Teams" page lists every team with its logo (a public image address).
-// We only record  team name -> logo address ; the ASN server downloads the pictures itself.
-async function scrapeTeamLogos(browser, org) {
-  const page = await browser.newPage();
-  try {
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
-    await page.goto(org + '/teams', { waitUntil: 'networkidle2', timeout: 60000 });
-    for (let i = 0; i < 12 && /security checkpoint/i.test(await page.title()); i++) await sleep(2000);
-    if (/security checkpoint/i.test(await page.title())) throw new Error('Blocked by Vercel security checkpoint');
-    await sleep(1500);
-    return await page.evaluate(() => {
-      const out = {};
-      for (const img of document.querySelectorAll('img')) {
-        const src = img.currentSrc || img.src || '';
-        if (!/\/teams\/[^/]+\/logos\//.test(src)) continue;
-        let el = img.parentElement, name = '';
-        for (let i = 0; i < 4 && el && !name; i++, el = el.parentElement) {
-          name = (el.innerText || '').split('\n').map(x => x.trim()).filter(x => x && !/^(roster|schedule)$/i.test(x))[0] || '';
-        }
-        if (name && !out[name]) out[name] = src;
-      }
-      return out;
-    });
-  } finally { await page.close(); }
+// Team logos: Spordle's own data records each team's logo as a public image address (…/teams/<id>/logos/<id>.png).
+// We only note  team name -> logo address ; the ASN server downloads the pictures itself.
+const LOGO_BASE = 'https://hcr-filestorage-public.s3.ca-central-1.amazonaws.com/';
+function findLogo(v, depth = 0) {
+  if (!v || depth > 4) return null;
+  if (typeof v === 'string') { const m = v.match(/teams\/[0-9a-f-]+\/logos\/(?:small\/)?[0-9a-f-]+\.\w+/i); return m ? LOGO_BASE + m[0] : null; }
+  if (typeof v === 'object') for (const k of Object.keys(v)) { const r = findLogo(v[k], depth + 1); if (r) return r; }
+  return null;
 }
 
 const LIVE_URL = 'https://atlanticsportsnetwork.ca/asn/data/spordle.json';
@@ -188,11 +176,13 @@ const LIVE_URL = 'https://atlanticsportsnetwork.ca/asn/data/spordle.json';
   try { const r = await fetch(LIVE_URL, { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) prev = await r.json(); } catch (e) { console.log('(no previous file)', e.message); }
   const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
   const merged = { scrapedAt: new Date().toISOString(), source: 'spordle', leagues: [], games: [], standings: [], skaters: [], goalies: [], teamLogos: {} };
+  if (prev && prev.teamLogos) Object.assign(merged.teamLogos, prev.teamLogos);
   let fresh = 0;
   for (const L of LEAGUES) {
     console.log('Scraping', L.name);
     const r = await scrapeLeague(browser, L);
     merged.leagues.push(L.id);
+    Object.assign(merged.teamLogos, r.teamLogos);
     for (const k of ['games', 'standings', 'skaters', 'goalies']) {
       let rows = r[k];
       if (!rows.length && prev && Array.isArray(prev[k])) {
@@ -201,15 +191,6 @@ const LIVE_URL = 'https://atlanticsportsnetwork.ca/asn/data/spordle.json';
       } else if (rows.length) fresh++;
       merged[k].push(...rows);
     }
-  }
-  // Team logos (once per league site; two leagues can share one site)
-  merged.teamLogos = Object.assign({}, prev && prev.teamLogos);
-  for (const org of [...new Set(LEAGUES.map(L => L.org))]) {
-    try {
-      const t = await scrapeTeamLogos(browser, org);
-      Object.assign(merged.teamLogos, t);
-      console.log('Logos', org, Object.keys(t).length);
-    } catch (e) { console.error('Logos failed for', org, e.message); }
   }
   await browser.close();
   merged.skaters.sort((a, b) => b.pts - a.pts || b.g - a.g);
