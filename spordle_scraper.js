@@ -67,8 +67,8 @@ const NAMES = {
 };
 // Rules for names that start the same way (checked after the exact names above)
 const RULES = {
-  NBFU13AAA: [[/^WESTERN\b/i, 'Western Rebels', true]],
-  NBFU15AAA: [[/^WESTERN\b/i, 'Western Rebels', true]],
+  NBFU13AAA: [[/^WESTERN\b/i, 'Western Rebels', true], [/MID[\s-]*ISLE/i, 'Mid-Isle Matrix', true]],
+  NBFU15AAA: [[/^WESTERN\b/i, 'Western Rebels', true], [/MID[\s-]*ISLE/i, 'Mid-Isle Matrix', true]],
   PEIFU13AAA: [[/^WESTERN\b/i, 'Western Rebels', true], [/^POWNAL\b.*AAA/i, 'Pownal Red Devils']],
 };
 const ruleName = (lg, t) => { for (const [re, nm] of (RULES[lg] || [])) if (re.test(String(t || '').trim())) return nm; return null; };
