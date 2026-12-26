@@ -34,6 +34,11 @@ const LEAGUES = [{
   division: 'U13 Male', region: 'PEI',
   org: 'https://page.spordle.com/pei-hockey-league',
   categoryId: 'ba267b3e-9734-478c-a9e2-4890895cfc46', scheduleId: '201769',
+}, {
+  id: 'pei-female-u13-aaa', short: 'PEIFU13AAA', name: 'PEI Female U13 AAA Hockey League',
+  division: 'U13 Female', region: 'PEI',
+  org: 'https://page.spordle.com/pei-female-hockey-league',
+  categoryId: '5c22f127-48db-4620-b98a-e545bd664239', scheduleId: '201832',
 }];
 
 const MON = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
