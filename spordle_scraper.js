@@ -43,6 +43,8 @@ const LEAGUES = [{
   division: 'U13 Female', region: 'PEI',
   org: 'https://page.spordle.com/pei-female-hockey-league',
   categoryId: '5c22f127-48db-4620-b98a-e545bd664239', scheduleId: '201832',
+  // other divisions share this schedule: keep AAA teams (and teams on the name list)
+  teamFilter: /AAA/i, teamKeepNamed: true,
 }];
 
 // Display names: Spordle's name (any capitals) -> the name ASN shows. Edit here to correct a name.
@@ -63,9 +65,18 @@ const NAMES = {
     'MATRIX U15 AAA': 'Mid-Isle Matrix',
   },
 };
-const niceName = (lg, t) => { const m = NAMES[lg]; return (m && t && m[String(t).trim().replace(/\s+/g, ' ').toUpperCase()]) || t; };
+// Rules for names that start the same way (checked after the exact names above)
+const RULES = {
+  NBFU13AAA: [[/^WESTERN\b/i, 'Western Rebels', true]],
+  NBFU15AAA: [[/^WESTERN\b/i, 'Western Rebels', true]],
+  PEIFU13AAA: [[/^WESTERN\b/i, 'Western Rebels', true], [/^POWNAL\b.*AAA/i, 'Pownal Red Devils']],
+};
+const ruleName = (lg, t) => { for (const [re, nm] of (RULES[lg] || [])) if (re.test(String(t || '').trim())) return nm; return null; };
+const niceName = (lg, t) => { const m = NAMES[lg]; return (m && t && m[String(t).trim().replace(/\s+/g, ' ').toUpperCase()]) || ruleName(lg, t) || t; };
+// a team outside the AAA wording is still kept if it is in the exact name list or matches a rule marked "true"
+const isNamed = (lg, t) => !!((NAMES[lg] && NAMES[lg][String(t || '').trim().replace(/\s+/g, ' ').toUpperCase()]) || (RULES[lg] || []).some(([re, , keep]) => keep && re.test(String(t || '').trim())));
 const renameRow = (lg, r) => {
-  if (!NAMES[lg]) return r;
+  if (!NAMES[lg] && !RULES[lg]) return r;
   const o = { ...r };
   for (const k of ['team', 'awayTeam', 'homeTeam']) if (o[k]) o[k] = niceName(lg, o[k]);
   return o;
@@ -191,7 +202,7 @@ async function scrapeLeague(browser, L) {
   } catch (e) { console.error('  stats failed:', e.message); }
 
   if (L.teamFilter || L.teamExclude) {
-    const keep = t => (!L.teamFilter || L.teamFilter.test(t || '')) && !(L.teamExclude && L.teamExclude.test(t || ''));
+    const keep = t => (!L.teamFilter || L.teamFilter.test(t || '') || (L.teamKeepNamed && isNamed(L.short, t))) && !(L.teamExclude && L.teamExclude.test(t || ''));
     const before = out.games.length + out.standings.length + out.skaters.length + out.goalies.length;
     const had = { games: out.games.length, standings: out.standings.length, skaters: out.skaters.length, goalies: out.goalies.length };
     out.games = out.games.filter(g => keep(g.awayTeam) && keep(g.homeTeam));
