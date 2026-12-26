@@ -193,11 +193,15 @@ async function scrapeLeague(browser, L) {
   if (L.teamFilter || L.teamExclude) {
     const keep = t => (!L.teamFilter || L.teamFilter.test(t || '')) && !(L.teamExclude && L.teamExclude.test(t || ''));
     const before = out.games.length + out.standings.length + out.skaters.length + out.goalies.length;
+    const had = { games: out.games.length, standings: out.standings.length, skaters: out.skaters.length, goalies: out.goalies.length };
     out.games = out.games.filter(g => keep(g.awayTeam) && keep(g.homeTeam));
     out.standings = out.standings.filter(r => keep(r.team));
     out.skaters = out.skaters.filter(r => keep(r.team));
     out.goalies = out.goalies.filter(r => keep(r.team));
     for (const k of Object.keys(out.teamLogos)) if (!keep(k)) delete out.teamLogos[k];
+    // a table that the filter emptied is really empty: do not bring back an old, unfiltered copy of it
+    out.noFallback = {};
+    for (const k of Object.keys(had)) if (had[k] && !out[k].length) out.noFallback[k] = true;
     console.log('  team filter applied - rows', before, '->', out.games.length + out.standings.length + out.skaters.length + out.goalies.length);
   }
   await page.close();
@@ -236,7 +240,7 @@ const LIVE_URL = 'https://atlanticsportsnetwork.ca/asn/data/spordle.json';
     Object.assign(merged.teamLogos, renameKeys(L.short, r.teamLogos));
     for (const k of ['games', 'standings', 'skaters', 'goalies']) {
       let rows = r[k];
-      if (!rows.length && prev && Array.isArray(prev[k])) {
+      if (!rows.length && prev && Array.isArray(prev[k]) && !(r.noFallback && r.noFallback[k])) {
         rows = prev[k].filter(x => (k === 'games' ? x.league : x.league) === L.short);
         if (rows.length) console.log(`  kept previous ${k} (${rows.length})`);
       } else if (rows.length) fresh++;
