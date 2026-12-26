@@ -29,6 +29,8 @@ const LEAGUES = [{
   division: 'U15 Male', region: 'PEI',
   org: 'https://page.spordle.com/pei-hockey-league',
   categoryId: '0b7dd40b-e3bf-4b03-8a2a-9c7060714a64', scheduleId: '201175',
+  // this schedule also holds other divisions: drop the U13 / U18 / REC teams
+  teamExclude: /\bU1[38]\b|\bREC\b|\bA TEAM\b/i,
 }, {
   id: 'pei-u13-aaa', short: 'PEIU13AAA', name: 'PEI U13 AAA Hockey League',
   division: 'U13 Male', region: 'PEI',
@@ -42,6 +44,33 @@ const LEAGUES = [{
   org: 'https://page.spordle.com/pei-female-hockey-league',
   categoryId: '5c22f127-48db-4620-b98a-e545bd664239', scheduleId: '201832',
 }];
+
+// Display names: Spordle's name (any capitals) -> the name ASN shows. Edit here to correct a name.
+const NAMES = {
+  PEIU13AAA: {
+    'U13 AAA CAPITALS': 'Summerside Capitals',
+    'KC U13 AAA': 'Kings County Kings',
+    'MATRIX U13 AAA': 'Mid-Isle Matrix',
+    'U13 AAA ISLANDERS': 'Charlottetown Islanders',
+    'POWNAL U13 AAA': 'Pownal Red Devils',
+    'WW U13AAA': 'Western Warriors',
+  },
+  PEIU15AAA: {
+    'PRINCE COUNTY WARRIORS': 'Prince County Warriors',
+    'EASTERN EXPRESS U15 AAA MAJOR': 'Eastern Express',
+    'EASTERN EXPRESS U15 AAA': 'Eastern Express',
+    'U15 AAA ISLANDERS': 'Charlottetown Islanders',
+    'MATRIX U15 AAA': 'Mid-Isle Matrix',
+  },
+};
+const niceName = (lg, t) => { const m = NAMES[lg]; return (m && t && m[String(t).trim().replace(/\s+/g, ' ').toUpperCase()]) || t; };
+const renameRow = (lg, r) => {
+  if (!NAMES[lg]) return r;
+  const o = { ...r };
+  for (const k of ['team', 'awayTeam', 'homeTeam']) if (o[k]) o[k] = niceName(lg, o[k]);
+  return o;
+};
+const renameKeys = (lg, obj) => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [niceName(lg, k), v]));
 
 const MON = {JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
 
@@ -161,15 +190,15 @@ async function scrapeLeague(browser, L) {
     console.log('  standings', out.standings.length, 'skaters', out.skaters.length, 'goalies', out.goalies.length);
   } catch (e) { console.error('  stats failed:', e.message); }
 
-  if (L.teamFilter) {
-    const keep = t => L.teamFilter.test(t || '');
+  if (L.teamFilter || L.teamExclude) {
+    const keep = t => (!L.teamFilter || L.teamFilter.test(t || '')) && !(L.teamExclude && L.teamExclude.test(t || ''));
     const before = out.games.length + out.standings.length + out.skaters.length + out.goalies.length;
     out.games = out.games.filter(g => keep(g.awayTeam) && keep(g.homeTeam));
     out.standings = out.standings.filter(r => keep(r.team));
     out.skaters = out.skaters.filter(r => keep(r.team));
     out.goalies = out.goalies.filter(r => keep(r.team));
     for (const k of Object.keys(out.teamLogos)) if (!keep(k)) delete out.teamLogos[k];
-    console.log('  kept only', L.teamFilter, '- rows', before, '->', out.games.length + out.standings.length + out.skaters.length + out.goalies.length);
+    console.log('  team filter applied - rows', before, '->', out.games.length + out.standings.length + out.skaters.length + out.goalies.length);
   }
   await page.close();
   return out;
@@ -204,14 +233,14 @@ const LIVE_URL = 'https://atlanticsportsnetwork.ca/asn/data/spordle.json';
     console.log('Scraping', L.name);
     const r = await scrapeLeague(browser, L);
     merged.leagues.push(L.id);
-    Object.assign(merged.teamLogos, r.teamLogos);
+    Object.assign(merged.teamLogos, renameKeys(L.short, r.teamLogos));
     for (const k of ['games', 'standings', 'skaters', 'goalies']) {
       let rows = r[k];
       if (!rows.length && prev && Array.isArray(prev[k])) {
         rows = prev[k].filter(x => (k === 'games' ? x.league : x.league) === L.short);
         if (rows.length) console.log(`  kept previous ${k} (${rows.length})`);
       } else if (rows.length) fresh++;
-      merged[k].push(...rows);
+      merged[k].push(...rows.map(x => renameRow(L.short, x)));
     }
   }
   await browser.close();
