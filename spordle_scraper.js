@@ -29,8 +29,8 @@ const LEAGUES = [{
   division: 'U15 Male', region: 'PEI',
   org: 'https://page.spordle.com/pei-hockey-league',
   categoryId: '0b7dd40b-e3bf-4b03-8a2a-9c7060714a64', scheduleId: '201175',
-  // this schedule also holds other divisions: drop the U13 / U18 / REC teams
-  teamExclude: /\bU1[38]\b|\bREC\b|\bA TEAM\b/i,
+  // this schedule also holds other divisions: drop the U7 / U9 / U11 / U13 / U18 / REC teams
+  teamExclude: /\bU(?:7|9|11|13|18)\b|\bREC\b|\bA TEAM\b/i,
 }, {
   id: 'pei-u13-aaa', short: 'PEIU13AAA', name: 'PEI U13 AAA Hockey League',
   division: 'U13 Male', region: 'PEI',
